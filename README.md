@@ -1,4 +1,4 @@
-# Alienware Aurora R7 – Complete Hardware Control, WMI & ACPI Reverse-Engineering Guide (v7.1)
+# Alienware Aurora R7 – Complete Hardware Control, WMI & ACPI Reverse-Engineering Guide (v7.2)
 **Author:** utumkodur  
 **Target Hardware:** Dell / Alienware Aurora R7 (Desktop, Kaby Lake / Z370 chipset, Motherboard ID: `DELL SHADOWCAT`)  
 **WMI Instance:** `root\WMI` -> Class `AWCCWmiMethodFunction` -> Instance `ACPI\PNP0C14\AWCC_0`  
@@ -22,6 +22,7 @@ A ready-to-use desktop utility built on the protocol documented here is availabl
 3. **Avoiding Start-Up Fan Spin-Up Spikes:** Super I/O target PWM registers (`0x36`–`0x38`) retain their last written duty cycle across Auto/Manual switches until power loss. Always write your initial target PWM (`OpCode = 0x02`) **before** sending the Manual Mode unlock (`0x00000201`) so the fans transition smoothly without briefly jumping to a previous session's high duty cycle.
 4. **Process Conflict Warning (`alien-fan.gui` / AWCC):** Never run custom WMI fan control tools simultaneously with `alien-fan.gui` or AWCC—both write to `AWCCWmiMethodFunction` and will overwrite each other's PWM values.
 5. **Forbidden WMI Subfunctions:** Do **not** invoke `GetThermalInfo2` with `OpCode = 0x08` or `0x09`—both trigger a WMI `Generic failure` (`HRESULT 0x80041001`).
+6. **WMI/CIM Session Reuse & Overhead Control:** Although WMI (`wmiacpi.sys`) has slightly higher per-call latency than direct `Ring0` port I/O, reusing a single persistent `CimSession` and a cached `AWCC_0` `CimInstance`—while deterministically disposing `CimMethodResult` / parameter objects—keeps continuous background polling near ~0% CPU and prevents `WmiPrvSE.exe` memory growth. Recreate the `CimSession` on system resume (`_WAK`) to avoid stale session state after power transitions.
 
 ---
 
@@ -164,82 +165,106 @@ Inside `DSDT` (`WMAX` `OpCode = 0x03` -> `SETB`), the firmware reads a step inde
 ## 6. Reference PowerShell Implementation (100% Driverless)
 ```powershell
 #Requires -RunAsAdministrator
-$wmax = Get-CimInstance -Namespace root\WMI -ClassName AWCCWmiMethodFunction -Filter "InstanceName LIKE '%AWCC%'"
-if (-not $wmax) { throw "AWCCWmiMethodFunction not found. Run as Administrator." }
 
-function Get-AWThermalInfo([byte]$OpCode, [byte]$TargetId) {
-    if ($OpCode -eq 0x08 -or $OpCode -eq 0x09) { throw "Forbidden OpCode 0x08/0x09." }
-    [uint32]$arg = ([uint32]$TargetId -shl 8) -bor [uint32]$OpCode
-    return [uint32](Invoke-CimMethod -InputObject $wmax -MethodName 'GetThermalInfo2' -Arguments @{ arg2 = $arg }).argr
-}
+# Reuse one CimSession and a cached AWCC instance for low-overhead polling.
+# Recreate the CimSession on system resume (_WAK) to avoid stale state.
+$session = New-CimSession
+try {
+    $wmax = Get-CimInstance -CimSession $session -Namespace root\WMI -ClassName AWCCWmiMethodFunction -Filter "InstanceName LIKE '%AWCC%'"
+    if (-not $wmax) { throw "AWCCWmiMethodFunction not found. Run as Administrator." }
 
-function Get-AWPumpStatus {
-    # TargetId = 0x64 (100), OpCode = 0x07 -> arg2 = 0x00006407
-    # Returns $true if PUMP_FAN reports ON (0x1), $false if OFF (0xFFFFFFFF)
-    $res = Get-AWThermalInfo -OpCode 0x07 -TargetId 0x64
-    return ($res -eq 0x1)
-}
-
-function Set-AWFanMode([ValidateSet('Auto','Manual')][string]$Mode) {
-    # 0x00000201 = Manual PWM (Reg | 0xE0 on 0x80-0x82)
-    # 0x00000101 = BIOS Auto  (Reg & 0x1F on 0x80-0x82)
-    [uint32]$arg = if ($Mode -eq 'Manual') { 0x00000201 } else { 0x00000101 }
-    Invoke-CimMethod -InputObject $wmax -MethodName 'SetThermalControl2' -Arguments @{ arg2 = $arg } | Out-Null
-}
-
-function Set-AWFanPWM([byte]$FanId, [ValidateRange(0,100)][byte]$Percent) {
-    [uint32]$arg = ([uint32]$Percent -shl 16) -bor ([uint32]$FanId -shl 8) -bor 0x02
-    $res = Invoke-CimMethod -InputObject $wmax -MethodName 'SetThermalControl2' -Arguments @{ arg2 = $arg }
-    return [uint32]$res.argr # 0 = Success
-}
-
-function ConvertTo-GammaByte([byte]$Val, [double]$Gamma = 2.2) {
-    if ($Val -eq 0) { return [byte]0 }
-    $corr = [Math]::Round(255.0 * [Math]::Pow(([double]$Val / 255.0), $Gamma))
-    return [byte][Math]::Min(255, [Math]::Max(0, $corr))
-}
-
-function Set-AuroraLED {
-    param(
-        [byte]$Mask,
-        [byte]$R, [byte]$G, [byte]$B,
-        [bool]$ApplyGamma = $true,
-        [bool]$PersistCmos = $true
-    )
-    if ($ApplyGamma) {
-        $R = ConvertTo-GammaByte $R
-        $G = ConvertTo-GammaByte $G
-        $B = ConvertTo-GammaByte $B
+    function Invoke-AWCCMethod([string]$MethodName, [hashtable]$Arguments) {
+        $result = Invoke-CimMethod -CimSession $session -InputObject $script:wmax -MethodName $MethodName -Arguments $Arguments
+        try {
+            return $result
+        }
+        finally {
+            # Deterministically dispose CimMethodResult to prevent WmiPrvSE.exe growth in long-running loops.
+            if ($result -is [IDisposable]) { $result.Dispose() }
+        }
     }
-    # Buffer layout: [ZoneMask, 0, 0, 0, Blue, Green, Red, Latch (0x00=CMOS, 0xFF=Volatile)]
-    [byte]$latch = if ($PersistCmos) { 0x00 } else { 0xFF }
-    $buf = [byte[]]@($Mask, 0x00, 0x00, 0x00, $B, $G, $R, $latch)
-    Invoke-CimMethod -InputObject $wmax -MethodName 'Set24BitsLEDColor' -Arguments @{ arg2 = $buf } | Out-Null
-}
 
-function Set-AuroraLEDBrightness([ValidateSet(0,1,3,4,6,7,9,10,12,13,15)][byte]$Step) {
-    # Buffer layout: [0, 0, 0, 0, StepIndex, 0, 0, 0] (reads buf[4] / OAE4)
-    $buf = [byte[]]@(0x00, 0x00, 0x00, 0x00, $Step, 0x00, 0x00, 0x00)
-    Invoke-CimMethod -InputObject $wmax -MethodName 'LEDBrightness' -Arguments @{ arg2 = $buf } | Out-Null
-}
+    function Get-AWThermalInfo([byte]$OpCode, [byte]$TargetId) {
+        if ($OpCode -eq 0x08 -or $OpCode -eq 0x09) { throw "Forbidden OpCode 0x08/0x09." }
+        [uint32]$arg = ([uint32]$TargetId -shl 8) -bor [uint32]$OpCode
+        $res = Invoke-CimMethod -CimSession $session -InputObject $wmax -MethodName 'GetThermalInfo2' -Arguments @{ arg2 = $arg }
+        try { return [uint32]$res.argr } finally { if ($res -is [IDisposable]) { $res.Dispose() } }
+    }
 
-function Get-DriverlessRamTelemetry {
-    return Get-CimInstance -ClassName Win32_PhysicalMemory | Select-Object DeviceLocator,
-        @{N='CapacityGB';E={[Math]::Round($_.Capacity / 1GB, 1)}},
-        ConfiguredClockSpeed, ConfiguredVoltage, PartNumber
-}
+    function Get-AWPumpStatus {
+        # TargetId = 0x64 (100), OpCode = 0x07 -> arg2 = 0x00006407
+        # Returns $true if PUMP_FAN reports ON (0x1), $false if OFF (0xFFFFFFFF)
+        $res = Get-AWThermalInfo -OpCode 0x07 -TargetId 0x64
+        return ($res -eq 0x1)
+    }
 
-# Recommended Cold-Boot Safe Startup Sequence:
-# 1. Pre-load initial PWM values into Super I/O (0x36-0x38) before unlocking Manual Mode
-Set-AWFanPWM -FanId 0x32 -Percent 30 | Out-Null
-Set-AWFanPWM -FanId 0x36 -Percent 30 | Out-Null
-Set-AWFanPWM -FanId 0x3A -Percent 30 | Out-Null
-# 2. Switch Super I/O (0x80-0x82) to Manual PWM Mode (0-100%)
-Set-AWFanMode -Mode 'Manual'
-# 3. Check AIO Pump status (ON/OFF):
-# $pumpOn = Get-AWPumpStatus
-# 4. On script/app exit, restore BIOS Auto:
-# Set-AWFanMode -Mode 'Auto'
+    function Set-AWFanMode([ValidateSet('Auto','Manual')][string]$Mode) {
+        # 0x00000201 = Manual PWM (Reg | 0xE0 on 0x80-0x82)
+        # 0x00000101 = BIOS Auto  (Reg & 0x1F on 0x80-0x82)
+        [uint32]$arg = if ($Mode -eq 'Manual') { 0x00000201 } else { 0x00000101 }
+        $res = Invoke-CimMethod -CimSession $session -InputObject $wmax -MethodName 'SetThermalControl2' -Arguments @{ arg2 = $arg }
+        try { return [uint32]$res.argr } finally { if ($res -is [IDisposable]) { $res.Dispose() } }
+    }
+
+    function Set-AWFanPWM([byte]$FanId, [ValidateRange(0,100)][byte]$Percent) {
+        [uint32]$arg = ([uint32]$Percent -shl 16) -bor ([uint32]$FanId -shl 8) -bor 0x02
+        $res = Invoke-CimMethod -CimSession $session -InputObject $wmax -MethodName 'SetThermalControl2' -Arguments @{ arg2 = $arg }
+        try { return [uint32]$res.argr } finally { if ($res -is [IDisposable]) { $res.Dispose() } } # 0 = Success
+    }
+
+    function ConvertTo-GammaByte([byte]$Val, [double]$Gamma = 2.2) {
+        if ($Val -eq 0) { return [byte]0 }
+        $corr = [Math]::Round(255.0 * [Math]::Pow(([double]$Val / 255.0), $Gamma))
+        return [byte][Math]::Min(255, [Math]::Max(0, $corr))
+    }
+
+    function Set-AuroraLED {
+        param(
+            [byte]$Mask,
+            [byte]$R, [byte]$G, [byte]$B,
+            [bool]$ApplyGamma = $true,
+            [bool]$PersistCmos = $true
+        )
+        if ($ApplyGamma) {
+            $R = ConvertTo-GammaByte $R
+            $G = ConvertTo-GammaByte $G
+            $B = ConvertTo-GammaByte $B
+        }
+        # Buffer layout: [ZoneMask, 0, 0, 0, Blue, Green, Red, Latch (0x00=CMOS, 0xFF=Volatile)]
+        [byte]$latch = if ($PersistCmos) { 0x00 } else { 0xFF }
+        $buf = [byte[]]@($Mask, 0x00, 0x00, 0x00, $B, $G, $R, $latch)
+        $res = Invoke-CimMethod -CimSession $session -InputObject $wmax -MethodName 'Set24BitsLEDColor' -Arguments @{ arg2 = $buf }
+        if ($res -is [IDisposable]) { $res.Dispose() }
+    }
+
+    function Set-AuroraLEDBrightness([ValidateSet(0,1,3,4,6,7,9,10,12,13,15)][byte]$Step) {
+        # Buffer layout: [0, 0, 0, 0, StepIndex, 0, 0, 0] (reads buf[4] / OAE4)
+        $buf = [byte[]]@(0x00, 0x00, 0x00, 0x00, $Step, 0x00, 0x00, 0x00)
+        $res = Invoke-CimMethod -CimSession $session -InputObject $wmax -MethodName 'LEDBrightness' -Arguments @{ arg2 = $buf }
+        if ($res -is [IDisposable]) { $res.Dispose() }
+    }
+
+    function Get-DriverlessRamTelemetry {
+        return Get-CimInstance -CimSession $session -ClassName Win32_PhysicalMemory | Select-Object DeviceLocator,
+            @{N='CapacityGB';E={[Math]::Round($_.Capacity / 1GB, 1)}},
+            ConfiguredClockSpeed, ConfiguredVoltage, PartNumber
+    }
+
+    # Recommended Cold-Boot Safe Startup Sequence:
+    # 1. Pre-load initial PWM values into Super I/O (0x36-0x38) before unlocking Manual Mode
+    Set-AWFanPWM -FanId 0x32 -Percent 30 | Out-Null
+    Set-AWFanPWM -FanId 0x36 -Percent 30 | Out-Null
+    Set-AWFanPWM -FanId 0x3A -Percent 30 | Out-Null
+    # 2. Switch Super I/O (0x80-0x82) to Manual PWM Mode (0-100%)
+    Set-AWFanMode -Mode 'Manual' | Out-Null
+    # 3. Check AIO Pump status (ON/OFF):
+    # $pumpOn = Get-AWPumpStatus
+    # 4. On script/app exit, restore BIOS Auto:
+    # Set-AWFanMode -Mode 'Auto' | Out-Null
+}
+finally {
+    if ($session) { Remove-CimSession -CimSession $session }
+}
 ```
 
 ---

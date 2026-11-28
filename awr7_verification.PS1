@@ -1,10 +1,10 @@
 #Requires -RunAsAdministrator
 <#
 .SYNOPSIS
-    Alienware Aurora R7 (DELL SHADOWCAT) - Full Hardware & WMI Verification Script (v7.2)
+    Alienware Aurora R7 (DELL SHADOWCAT) - Full Hardware & WMI Verification Script (v7.3)
 .DESCRIPTION
     100% Driverless verification suite testing:
-    1. WMI Interface & System Topology (OpCode 0x01, 0x02, 0x03)
+    1. WMI Interface & System Topology (OpCode 0x01 CPUK check, 0x02 topology, 0x03 enumeration 0..6 with PUMP_FAN index 6)
     2. Thermal Sensors (OpCode 0x04: Zones 0x01, 0x03, 0x06)
     3. Fan RPM & PWM Telemetry (OpCode 0x05, 0x06: CPU_FAN 0x32, TOP_FAN 0x36, FRONT_FAN 0x3A)
     4. AIO Pump Status Detection (OpCode 0x07, TargetId 0x64 -> 0x00006407: ON=0x1 / OFF=0xFFFFFFFF)
@@ -18,7 +18,7 @@
 $ErrorActionPreference = 'Stop'
 
 Write-Host "==================================================================" -ForegroundColor Cyan
-Write-Host " Alienware Aurora R7 - Full Hardware Verification Suite (v7.2)" -ForegroundColor Cyan
+Write-Host " Alienware Aurora R7 - Full Hardware Verification Suite (v7.3)" -ForegroundColor Cyan
 Write-Host "==================================================================" -ForegroundColor Cyan
 
 # 1. Connect to WMI AWCCWmiMethodFunction via a reusable CimSession
@@ -63,11 +63,21 @@ try {
 # 2. System Topology & Device Enumeration
 Write-Host "`n--- 1. System Topology & Enumeration ---" -ForegroundColor Yellow
 $topo = Invoke-AWThermalRead -OpCode 0x02 -TargetId 0x00
-Write-Host ("Topology (OpCode 0x02, Id 0x00) : 0x{0:X} (Expected: 0x10303 -> 3 Fans, 3 Sensors)" -f $topo)
+$topoText = if ($topo -eq 0x10303) { 'CPUK == 1 (3 Fans, 3 Sensors)' } elseif ($topo -eq 0x303) { 'CPUK == 0 (3 Fans, 3 Sensors)' } else { "0x{0:X}" -f $topo }
+Write-Host ("Topology (OpCode 0x02, Id 0x00) : 0x{0:X} ({1})" -f $topo, $topoText)
 
-for ($i = 0; $i -le 5; $i++) {
+# OpCode 0x01 reports CPUK: 0x2 = pump-capable (CPUK == 1), 0x1 otherwise.
+$cpukCaps = Invoke-AWThermalRead -OpCode 0x01 -TargetId 0x00
+$cpukEnabled = ($cpukCaps -eq 0x2)
+$cpukText = if ($cpukEnabled) { '1 / PUMP_FAN supported' } else { '0 / no PUMP_FAN' }
+Write-Host ("Capabilities (OpCode 0x01, Id 0x00): 0x{0:X} (CPUK == {1})" -f $cpukCaps, $cpukText)
+
+# OpCode 0x03 enumerates indices 0..6; index 6 is PUMP_FAN (0x0164) on CPUK == 1 builds only.
+$enumNames = @('CPU_FAN (0x32)', 'TOP_FAN (0x36)', 'FRONT_FAN (0x3A)', 'Extended 0x0101', 'Extended 0x0103', 'Extended 0x0106', 'PUMP_FAN (0x0164)')
+foreach ($i in 0..6) {
     $dev = Invoke-AWThermalRead -OpCode 0x03 -TargetId ([byte]$i)
-    Write-Host ("Enum Index {0} (OpCode 0x03)       : 0x{1:X}" -f $i, $dev)
+    $devText = if ($i -eq 6 -and $dev -eq 0x0 -and -not $cpukEnabled) { 'N/A (PUMP_FAN absent, CPUK == 0)' } else { "0x{0:X}" -f $dev }
+    Write-Host ("Enum Index {0} (OpCode 0x03)       : {1,-34} [{2}]" -f $i, $devText, $enumNames[$i])
 }
 
 # 3. Thermal Sensors
@@ -143,7 +153,7 @@ foreach ($f in $fans) {
         Write-Host ("Restored BIOS Auto Mode (0x00000101) -> argr: 0x{0:X}" -f $autoRet) -ForegroundColor Green
     }
 
-    Write-Host "`n[DONE] Verification v7.2 completed successfully." -ForegroundColor Cyan
+    Write-Host "`n[DONE] Verification v7.3 completed successfully." -ForegroundColor Cyan
 }
 finally {
     if ($session) { Remove-CimSession -CimSession $session }

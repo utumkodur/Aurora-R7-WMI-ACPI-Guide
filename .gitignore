@@ -2,6 +2,7 @@
 *.rw
 *.aml
 *.dsl
+*.dat
 *.bin
 
 # Logs and personal diagnostics

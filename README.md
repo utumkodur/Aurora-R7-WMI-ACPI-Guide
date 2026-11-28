@@ -1,4 +1,4 @@
-# Alienware Aurora R7 – Complete Hardware Control, WMI & ACPI Reverse-Engineering Guide (v7.2)
+# Alienware Aurora R7 – Complete Hardware Control, WMI & ACPI Reverse-Engineering Guide (v7.3)
 **Author:** utumkodur  
 **Target Hardware:** Dell / Alienware Aurora R7 (Desktop, Kaby Lake / Z370 chipset, Motherboard ID: `DELL SHADOWCAT`)  
 **WMI Instance:** `root\WMI` -> Class `AWCCWmiMethodFunction` -> Instance `ACPI\PNP0C14\AWCC_0`  
@@ -64,9 +64,9 @@ Both `GetThermalInfo2` and `SetThermalControl2` accept a **single packed `UInt32
 
 | Method | `OpCode` | Byte Layout (`arg2`) | Verified Return (`argr`) & Behavior |
 | :--- | :---: | :--- | :--- |
-| `GetThermalInfo2` | **`0x01`** | `(Index << 8) \| 0x01` | Index `0x00` -> `0xFFFFFFFF`; Index `0x01` -> `0x2`; Index `0x02` -> `0x10303`; Index `0x03` -> `54` (`0x36`). |
-| `GetThermalInfo2` | **`0x02`** | `(Index << 8) \| 0x02` | Index `0x00` -> `0x10303` (System topology: **3 fans** + **3 thermal sensors**, `CPUK == 1`). |
-| `GetThermalInfo2` | **`0x03`** | `(Index << 8) \| 0x03` | Device enumeration: `0`->`0x132` (`0x32`), `1`->`0x36`, `2`->`0x3A`, `3`->`0x101` (`0x01`), `4`->`0x103` (`0x03`), `5`->`0x106` (`0x06`). |
+| `GetThermalInfo2` | **`0x01`** | `(Index << 8) \| 0x01` | `CPUK` capability check: **`0x2` when `CPUK == 1`** (AIO pump-capable config), **`0x1` otherwise** (independent of `Index`). |
+| `GetThermalInfo2` | **`0x02`** | `(Index << 8) \| 0x02` | Index `0x00` -> `0x10303` (System topology: **3 fans** + **3 thermal sensors**, `CPUK == 1`; `0x303` when `CPUK == 0`). |
+| `GetThermalInfo2` | **`0x03`** | `(Index << 8) \| 0x03` | Device enumeration (`0..6`): `0`->`0x0132` (`CPU_FAN`, `0x32` when `CPUK == 0`), `1`->`0x36` (`TOP_FAN`), `2`->`0x3A` (`FRONT_FAN`), `3`->`0x0101`, `4`->`0x0103`, `5`->`0x0106`, `6`->`0x0164` (**`PUMP_FAN`**, present only when `CPUK == 1`; returns `0x0` when `CPUK == 0`). |
 | `GetThermalInfo2` | **`0x04`** | `(SensorId << 8) \| 0x04` | **Temperature in °C** (valid for `0x01`, `0x03`, `0x06`; returns `0xFFFFFFFF` for fan IDs). |
 | `GetThermalInfo2` | **`0x05`** | `(FanId << 8) \| 0x05` | **Fan speed in RPM** (valid for `0x32`, `0x36`, `0x3A`; returns `0xFFFFFFFF` for sensor IDs). |
 | `GetThermalInfo2` | **`0x06`** | `(FanId << 8) \| 0x06` | **Current Fan PWM %** (`0–100`; valid for `0x32`, `0x36`, `0x3A`; returns `0xFFFFFFFF` for sensor IDs). |
@@ -74,6 +74,10 @@ Both `GetThermalInfo2` and `SetThermalControl2` accept a **single packed `UInt32
 | `GetThermalInfo2` | **`0x08`–`0x09`** | *Do not use* | Factory hardcoded RPM ceiling constants (`5300`, `4400`, `1590` RPM); throws WMI `Generic failure` (`0x80041001`). |
 | `SetThermalControl2` | **`0x01`** | `(Mode << 8) \| 0x01` | **Control Mode Switch (`AC02`):**<br>• `0x00000201` (`Mode = 2`) -> **Manual PWM Mode** (`Reg \| 0xE0` on `0x80`–`0x82`, `argr = 0x1`).<br>• `0x00000101` (`Mode = 1`) -> **BIOS Auto Mode** (`Reg & 0x1F` on `0x80`–`0x82`, `argr = 0x1`). |
 | `SetThermalControl2` | **`0x02`** | `(PWM << 16) \| (FanId << 8) \| 0x02` | **Set Fan PWM % (`0–100`)**. Scales `(PWM * 255) / 100` into Super I/O registers `0x36`–`0x38` (`argr = 0x0` = success). |
+
+> **`CPUK` / enumeration notes:** `CPUK == 1` marks the AIO liquid-cooler configuration. `OpCode 0x01` returns `0x2` (else `0x1`); `OpCode 0x03` index `0` returns `0x0132` (else `0x32`); index `6` returns `0x0164` (`PUMP_FAN`) only when `CPUK == 1`, and `0x0` on `CPUK == 0` systems. Enumerate `0..6` but treat index `6 == 0x0` as **`N/A`**, not as an error. `awr7_verification.PS1` derives `CPUK` from the `OpCode 0x01` return value.
+
+> **`WMAX` dispatch (`Arg1`) vs. packed `arg2` `OpCode`:** On the Aurora R7 desktop `WMAX`, `Arg1 == 0x10` is `GetThermalInfo2` and `Arg1 == 0x0F` is `Clear_OCFailSafeFlag`. These are WMI method selectors, **not** the `arg2` `OpCode` values in the table above. Notebook ACPI tables that use `Arg1 == 0x13` for fan-to-sensor mapping are a different firmware layout and must not be used as a reference here. `Clear_OCFailSafeFlag` (`Arg1 == 0x0F`, CMOS `0x65`) is documented only for identification — **do not invoke it**, since it can reset custom BIOS NVRAM / `setup_var` overclocking settings.
 
 ### Fan Channel IDs, Super I/O Registers (`NCT679x`) & Benchmarks
 Inside `DSDT` (`WMAX`), the ASL helper `RWIO(Index, Data, Mode)` communicates with the Nuvoton NCT679x Super I/O over indexed I/O ports `0x0A05`/`0x0A06` (`Mode = 2` read, `Mode = 3` write):
@@ -159,7 +163,7 @@ Inside `DSDT` (`WMAX` `OpCode = 0x03` -> `SETB`), the firmware reads a step inde
 * **`0x01` (`1`):** Power Button (**Alienhead**) — I2C slave `0x60`/`0x61`, registers `0x040B` (`B`), `0x040C` (`G`), `0x040D` (`R`), Extended CMOS `0x85`–`0x87`
 * **`0x02` (`2`):** Left Side Panel (**Left Side**) — I2C registers `0x0402`–`0x0404`, Extended CMOS `0x88`–`0x8A`
 * **`0x04` (`4`):** Right Side Panel (**Right Side**) — I2C registers `0x0405`–`0x0410`, Extended CMOS `0x8B`–`0x8D`
-* **Warning on OC CMOS Cells:** Do **not** invoke `Clear_OCFailSafeFlag` (`OpCode = 0x0F`, CMOS `0x65`) or `Set_OCUIBIOSControl` (`OpCode = 0x0E`, CMOS `0x66`) if you use custom NVRAM / `setup_var` CPU overclocking settings, as it may reset your custom BIOS OC variables.
+* **Warning on OC CMOS Cells:** On Aurora R7 desktop `WMAX`, `Arg1 == 0x10` selects `GetThermalInfo2` and `Arg1 == 0x0F` selects `Clear_OCFailSafeFlag` (CMOS `0x65`); `Arg1 == 0x0E` selects `Set_OCUIBIOSControl` (CMOS `0x66`). These are `Arg1` method selectors, not `arg2` `OpCode` values — notebook ACPI tables that use `Arg1 == 0x13` for fan-to-sensor mapping do not apply here. Do **not** invoke `Clear_OCFailSafeFlag` or `Set_OCUIBIOSControl` if you use custom NVRAM / `setup_var` CPU overclocking settings, as they may reset your custom BIOS OC variables.
 
 ---
 

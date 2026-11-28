@@ -1,0 +1,20 @@
+# ACPI / firmware dumps (MSDM tables can contain OEM product keys)
+*.rw
+*.aml
+*.dsl
+*.bin
+
+# Logs and personal diagnostics
+*.log
+logs/
+
+# Temporary, backup and OS/editor files
+*.tmp
+*.temp
+*.bak
+*.swp
+*~
+~$*
+Desktop.ini
+Thumbs.db
+.DS_Store

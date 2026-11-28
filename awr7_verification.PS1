@@ -114,7 +114,8 @@ foreach ($f in $fans) {
         $capGB = [Math]::Round($d.Capacity / 1GB, 1)
         $speedText = if ($null -ne $d.ConfiguredClockSpeed -and [double]$d.ConfiguredClockSpeed -gt 0) { "$($d.ConfiguredClockSpeed) MT/s" } else { "N/A" }
         $voltageText = if ($null -ne $d.ConfiguredVoltage -and [double]$d.ConfiguredVoltage -gt 0) { "$($d.ConfiguredVoltage) mV" } else { "N/A" }
-        Write-Host ("{0,-10} | {1,4} GB | {2,9} | {3,7} | {4}" -f $d.DeviceLocator, $capGB, $speedText, $voltageText, $d.PartNumber.Trim())
+        $partText = if ($d.PartNumber) { $d.PartNumber.Trim() } else { "N/A" }
+        Write-Host ("{0,-10} | {1,4} GB | {2,9} | {3,7} | {4}" -f $d.DeviceLocator, $capGB, $speedText, $voltageText, $partText)
     }
 
     # 7. Safe PWM Control Round-Trip Test (50% Manual -> Auto Restore)

@@ -112,7 +112,9 @@ foreach ($f in $fans) {
     $dimms = Get-CimInstance -CimSession $session -ClassName Win32_PhysicalMemory
     foreach ($d in $dimms) {
         $capGB = [Math]::Round($d.Capacity / 1GB, 1)
-        Write-Host ("{0,-10} | {1,4} GB | {2} MT/s | {3} mV | {4}" -f $d.DeviceLocator, $capGB, $d.ConfiguredClockSpeed, $d.ConfiguredVoltage, $d.PartNumber.Trim())
+        $speedText = if ($null -ne $d.ConfiguredClockSpeed -and [double]$d.ConfiguredClockSpeed -gt 0) { "$($d.ConfiguredClockSpeed) MT/s" } else { "N/A" }
+        $voltageText = if ($null -ne $d.ConfiguredVoltage -and [double]$d.ConfiguredVoltage -gt 0) { "$($d.ConfiguredVoltage) mV" } else { "N/A" }
+        Write-Host ("{0,-10} | {1,4} GB | {2,9} | {3,7} | {4}" -f $d.DeviceLocator, $capGB, $speedText, $voltageText, $d.PartNumber.Trim())
     }
 
     # 7. Safe PWM Control Round-Trip Test (50% Manual -> Auto Restore)

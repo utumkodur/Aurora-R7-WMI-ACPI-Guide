@@ -102,6 +102,7 @@ Inside `DSDT` (`WMAX`), the ASL helper `RWIO(Index, Data, Mode)` communicates wi
 
 ### Driverless RAM Telemetry (`Win32_PhysicalMemory` vs. `MemoryOCControl`)
 * **Recommended Driverless Source (`Win32_PhysicalMemory`):** Querying `root\cimv2` -> `Win32_PhysicalMemory` retrieves active DIMM speed (`ConfiguredClockSpeed` in MT/s), configured voltage (`ConfiguredVoltage` in mV), capacity, slot locator (`DeviceLocator`), and part number directly from SMBIOS Type 17 tables without requiring `Ring0` kernel drivers.
+* **Custom/Flashed SPD Note:** Modules with custom or flashed SPD profiles may report `0` or `null` for `ConfiguredVoltage` / `ConfiguredClockSpeed`; handle these as `N/A` (as done in `awr7_verification.PS1` and `AWR7+`).
 * **Limitation of `MemoryOCControl` (`GNVS`):** The WMI method `MemoryOCControl` (`[uint32]$arg2 = ([uint32]$FieldIndex -shl 16) -bor 0x04`) reads static ACPI `GNVS` fields (`MRCK`, `RTO0`, `VOL0`, `TCL0`, `RCD0`, `TRP0`, `RAS0`) rather than live CPU IMC registers. On modules with custom/flashed SPD XMP profiles (e.g., via Thaiphoon Burner) or UEFI `setup_var` overrides, BIOS does not populate `GNVS`, causing `MemoryOCControl` to return `0` or JEDEC defaults (`2666`). Live primary/secondary DRAM timings (`tCL`, `tRCD`, `tRP`, `tRAS`) cannot be read without a `Ring0` kernel driver (MCHBAR MMIO) and are intentionally omitted in 100% driverless tools.
 * **Disabled EC Thermistors (`SSDT` `PtidDevc`):** On Aurora R7 desktops, `H_EC` is disabled (`ECAV = 0`, `_STA = 0`), so EC thermistor definitions (`DIMM0_hotspot_U4C1`, `NGFF_slot_RT6G1`, etc.) are inactive. NVMe SSD temperatures can be queried from user-mode via Windows Storage API (`IOCTL_STORAGE_QUERY_PROPERTY`).
 
@@ -270,6 +271,8 @@ finally {
 ---
 
 ## 7. Decompiling ACPI Tables for Further Inspection
+A sanitized ASL excerpt of the key AWCC/WMI methods is included as [`dsdt_wmax_reference.asl`](dsdt_wmax_reference.asl) (`AMW1`, `WMAX`, `RWIO`, `SETB`, `LEDI`) for quick reference.
+
 To inspect the human-readable ASL source code of your `.rw` dump:
 1. Open your `.rw` file in **RWEverything**, go to **ACPI Table -> DSDT**, and click **Save Binary** (save as `dsdt.aml`).
 2. Download **Intel ACPICA (`iasl.exe`)** and run:

@@ -303,3 +303,8 @@ To inspect the human-readable ASL source code of your `.rw` dump:
    iasl -d dsdt.aml
    ```
 3. Open the generated `dsdt.dsl` file in any text editor to inspect the exact ASL methods (`WMAX`, `AMW1`, `SIO1`, `RWIO`).
+
+---
+
+## Acknowledgments
+Special thanks to **T-Troll**, author of [alienfx-tools](https://github.com/T-Troll/alienfx-tools) and [rwdec](https://github.com/T-Troll/rwdec), for prior community research on Alienware WMI/ACPI interfaces and for verifying the complete 18-method `AMW1` MOF method ID table (`0x01`–`0x12`) documented in Section 2. This guide builds on that shared reverse-engineering work.

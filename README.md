@@ -12,7 +12,7 @@
 The following independent projects build directly on the hardware behavior documented in this guide:
 
 * **AWR7+ (`AWR7Plus`)** — [https://github.com/utumkodur/AWR7Plus](https://github.com/utumkodur/AWR7Plus) — A 100% driverless desktop hardware control utility with a GUI for PWM fan control, thermal/RAM telemetry, RGB lighting, and automatic restoration of BIOS Auto fan mode on exit.
-* **AWR7 NVRAM Hardware Mod Guide (`AWR7_NVME_HW_MOD`)** — [https://github.com/utumkodur/AWR7_NVME_HW_MOD](https://github.com/utumkodur/AWR7_NVME_HW_MOD) — Verified UEFI NVRAM (`setup_var.efi`) offset map, IFR reference dump, and UEFI Shell (`.nsh`) scripts for unlocking CPU overclocking, power limits (PL1/PL2), VRM loadlines, and system tweaks on Dell/Alienware Aurora R7 (`DELL SHADOWCAT`). Its custom NVRAM settings conflict with the WMI overclocking methods `Clear_OCFailSafeFlag` (`Arg1 == 0x0F`) and `Set_OCUIBIOSControl` (`Arg1 == 0x0E`); do not invoke either method when using those settings (see Sections 2 and 5).
+* **AWR7 NVRAM Hardware Mod Guide (`AWR7_NVRAM`)** — [https://github.com/utumkodur/AWR7_NVRAM](https://github.com/utumkodur/AWR7_NVRAM) — Verified UEFI NVRAM (`setup_var.efi`) offset map, IFR reference dump, and UEFI Shell (`.nsh`) scripts for unlocking CPU overclocking, power limits (PL1/PL2), VRM loadlines, and system tweaks on Dell/Alienware Aurora R7 (`DELL SHADOWCAT`). Its custom NVRAM settings conflict with the WMI overclocking methods `Clear_OCFailSafeFlag` (`Arg1 == 0x0F`) and `Set_OCUIBIOSControl` (`Arg1 == 0x0E`); do not invoke either method when using those settings (see Sections 2 and 5).
 
 ---
 

@@ -1,7 +1,7 @@
 #Requires -RunAsAdministrator
 <#
 .SYNOPSIS
-    Alienware Aurora R7 (DELL SHADOWCAT) - Full Hardware & WMI Verification Script (v7.3)
+    Alienware Aurora R7 (DELL SHADOWCAT) - Full Hardware & WMI Verification Script (v7.4)
 .DESCRIPTION
     100% Driverless verification suite testing:
     1. WMI Interface & System Topology (OpCode 0x01 CPUK check, 0x02 topology, 0x03 enumeration 0..6 with PUMP_FAN index 6)
@@ -18,7 +18,7 @@
 $ErrorActionPreference = 'Stop'
 
 Write-Host "==================================================================" -ForegroundColor Cyan
-Write-Host " Alienware Aurora R7 - Full Hardware Verification Suite (v7.3)" -ForegroundColor Cyan
+Write-Host " Alienware Aurora R7 - Full Hardware Verification Suite (v7.4)" -ForegroundColor Cyan
 Write-Host "==================================================================" -ForegroundColor Cyan
 
 # 1. Connect to WMI AWCCWmiMethodFunction via a reusable CimSession
@@ -153,7 +153,7 @@ foreach ($f in $fans) {
         Write-Host ("Restored BIOS Auto Mode (0x00000101) -> argr: 0x{0:X}" -f $autoRet) -ForegroundColor Green
     }
 
-    Write-Host "`n[DONE] Verification v7.3 completed successfully." -ForegroundColor Cyan
+    Write-Host "`n[DONE] Verification v7.4 completed successfully." -ForegroundColor Cyan
 }
 finally {
     if ($session) { Remove-CimSession -CimSession $session }

@@ -1,4 +1,4 @@
-# Alienware Aurora R7 – Complete Hardware Control, WMI & ACPI Reverse-Engineering Guide (v7.3)
+# Alienware Aurora R7 – Complete Hardware Control, WMI & ACPI Reverse-Engineering Guide (v7.4)
 **Author:** utumkodur  
 **Target Hardware:** Dell / Alienware Aurora R7 (Desktop, Kaby Lake / Z370 chipset, Motherboard ID: `DELL SHADOWCAT`)  
 **WMI Instance:** `root\WMI` -> Class `AWCCWmiMethodFunction` -> Instance `ACPI\PNP0C14\AWCC_0`  
@@ -39,11 +39,30 @@ If you extract the ACPI tables using **RWEverything** (`ACPI Table -> Save All`)
 * **`SSDT` Tables (`PtidDevc`, `Ther_Rvp`):** Thermal zone definitions (`TZ00`, `TZ01`), virtual fan devices (`FAN0`–`FAN4`), and motherboard thermistor definitions.
 
 ### Exposed WMI Methods (`AWCCWmiMethodFunction` on Aurora R7)
-Unlike newer Alienware desktops (Aurora R9–R16) that use `AMW1` with `Thermal_Information(arg1, byte[100])`, the Aurora R7 exposes **22 methods** on `ACPI\PNP0C14\AWCC_0`:
-* **Thermal & Fan Control (`UInt32 arg2` -> `UInt32 argr`):** `GetThermalInfo`, `SetThermalControl`, `GetThermalInfo2`, `SetThermalControl2`
-* **RGB Lighting (`UInt8[] arg2` -> `UInt32 argr`):** `Set24BitsLEDColor`, `SetLEDColor`, `LEDBrightness`
-* **Overclocking & Power (`UInt32`):** `Return_OverclockingReport`, `Set_OCUIBIOSControl`, `Clear_OCFailSafeFlag`, `BIOSOCControl`, `MemoryOCControl`, `SetDeepSleepControlSetting`, `GetDeepSleepControlSetting`
-* **System / HDMI / Other:** `SystemInformation`, `HDMISourceSelection`, `HDMIStatus`, `GetHDMICableStatus`, `GetCalderaCableStatus`, `GetCalderaReport`, `CalderaActionRequest`
+Unlike newer Alienware desktops (Aurora R9–R16) that use `AMW1` with `Thermal_Information(arg1, byte[100])`, the Aurora R7 exposes **18 verified methods** on `ACPI\PNP0C14\AWCC_0` (`AMW1`, GUID `{A70591CE-A997-11DA-B012-B622A1EF5492}`). `WmiMethodId` is the `Arg1` selector dispatched by `WMAX`; it is **not** the packed `arg2` `OpCode` used by `GetThermalInfo2` / `SetThermalControl2` (see Section 3).
+
+| `WmiMethodId` (`Arg1`) | Method name | `arg2` input type | `argr` output type |
+| :--- | :--- | :--- | :--- |
+| `0x01` | `HDMISourceSelection` | `UInt32 arg2` | `UInt32 argr` |
+| `0x02` | `HDMIStatus` | *none* | `UInt32 argr` |
+| `0x03` | `LEDBrightness` | `UInt8[8] arg2` | `UInt32 argr` |
+| `0x04` | `SetLEDColor` | `UInt8[8] arg2` | `UInt32 argr` |
+| `0x05` | `GetHDMICableStatus` | *none* | `UInt32 argr` |
+| `0x06` | `GetCalderaCableStatus` | *none* | `UInt32 argr` |
+| `0x07` | `GetCalderaReport` | `UInt8 arg2` | `UInt32 argr` |
+| `0x08` | `CalderaActionRequest` | `UInt8 arg2` | `UInt32 argr` |
+| `0x09` | `GetThermalInfo` | `UInt32 arg2` | `UInt32 argr` |
+| `0x0A` | `SetThermalControl` | `UInt32 arg2` | `UInt32 argr` |
+| `0x0B` | `SetDeepSleepControlSetting` | `UInt32 arg2` | `UInt32 argr` |
+| `0x0C` | `GetDeepSleepControlSetting` | *none* | `UInt32 argr` |
+| `0x0D` | `Return_OverclockingReport` | *none* | `UInt32 argr` |
+| `0x0E` | `Set_OCUIBIOSControl` — *Do not invoke if using custom NVRAM OC* | `UInt32 arg2` | `UInt32 argr` |
+| `0x0F` | `Clear_OCFailSafeFlag` — *Do not invoke if using custom NVRAM OC* | *none* | `UInt32 argr` |
+| `0x10` | `GetThermalInfo2` | `UInt32 arg2` | `UInt32 argr` |
+| `0x11` | `SetThermalControl2` | `UInt32 arg2` | `UInt32 argr` |
+| `0x12` | `Set24BitsLEDColor` | `UInt8[8] arg2` | `UInt32 argr` |
+
+> **C++ COM WMI (`IWbemServices::ExecMethod`):** The `UInt8[8]` inputs for `0x03`, `0x04` and `0x12` must be passed as a `VT_UI1` `SAFEARRAY` (`SafeArrayCreateVector(VT_UI1, 0, 8)`). In PowerShell, pass the same payload as a `[byte[]]` (see Section 6).
 
 ---
 

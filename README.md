@@ -307,4 +307,4 @@ To inspect the human-readable ASL source code of your `.rw` dump:
 ---
 
 ## Acknowledgments
-Special thanks to **T-Troll**, author of [alienfx-tools](https://github.com/T-Troll/alienfx-tools) and [rwdec](https://github.com/T-Troll/rwdec), for prior community research on Alienware WMI/ACPI interfaces and for verifying the complete 18-method `AMW1` MOF method ID table (`0x01`–`0x12`) documented in Section 2. This guide builds on that shared reverse-engineering work.
+Special thanks to **T-Troll**, author of [alien-tools](https://github.com/T-Troll/alien-tools) and [rwdec](https://github.com/T-Troll/rwdec), for prior community research on Alienware WMI/ACPI interfaces and for verifying the complete 18-method `AMW1` MOF method ID table (`0x01`–`0x12`) documented in Section 2. This guide builds on that shared reverse-engineering work.
